@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Locale;
 import me.jxl.kiosk.plugins.flights.enrich.NNumber;
 import me.jxl.kiosk.plugins.flights.source.Aircraft;
+import me.jxl.kiosk.plugins.flights.track.Eta;
+import me.jxl.kiosk.plugins.flights.track.TrackedFlights;
 import me.jxl.kiosk.plugins.flights.weather.Weather;
 
 /**
- * Encodes payload v2 (docs/payload.md) as compact JSON with a fixed key order, so equal content
+ * Encodes payload v3 (docs/payload.md) as compact JSON with a fixed key order, so equal content
  * gives equal strings. Hand-written: a dozen lines beat a dependency, and org.json's key order
  * differs between the JVM and Android.
  */
@@ -35,8 +37,8 @@ public final class PayloadEncoder {
    */
   public static String message(String text, long genMs) {
     // Hand-built, like the rest of the encoder: the device's org.json throws checked exceptions,
-    // and `str` keeps `<` from closing the page's script tag.
-    return "{\"v\":2,\"gen\":"
+    // and
+    return "{\"v\":3,\"gen\":"
         + genMs
         + ",\"fa\":null,\"st\":false,\"src\":\"local\",\"r\":27780,\"u\":\"av\",\"ac\":[],\"ap\":[],\"msg\":"
         + str(text)
@@ -44,11 +46,11 @@ public final class PayloadEncoder {
   }
 
   /**
-   * The screen left behind while fetching is paused (screensaver hidden): an empty sky the renderer
+   * The screen left behind while fetching is paused (screensaver hidden): an empty sky the view
    * shows as the quiet sky and never as stale, so the first frame after a wake is not old flights.
    */
   public static String idle(long genMs) {
-    return "{\"v\":2,\"gen\":"
+    return "{\"v\":3,\"gen\":"
         + genMs
         + ",\"fa\":null,\"st\":false,\"src\":\"local\",\"r\":27780,\"u\":\"av\",\"ac\":[],\"ap\":[],\"idle\":true}";
   }
@@ -77,21 +79,6 @@ public final class PayloadEncoder {
     return encode(rows, c, h, genMs, observedAtMs, featuredId, airports, null);
   }
 
-  /**
-   * `change` describes how this differs from the previous publish (null: nothing to animate from).
-   */
-  static String encode(
-      List<Tracked> rows,
-      Config c,
-      Health h,
-      long genMs,
-      long observedAtMs,
-      String featuredId,
-      List<Airports.Marker> airports,
-      Transition change) {
-    return encode(rows, c, h, genMs, observedAtMs, featuredId, airports, change, null);
-  }
-
   /** `weather` is the current weather to show (null: none, `wx` omitted). */
   static String encode(
       List<Tracked> rows,
@@ -101,10 +88,23 @@ public final class PayloadEncoder {
       long observedAtMs,
       String featuredId,
       List<Airports.Marker> airports,
-      Transition change,
       Weather weather) {
+    return encode(rows, c, h, genMs, observedAtMs, featuredId, airports, weather, null);
+  }
+
+  /** `tracked` are the flights the person follows (null or empty: `tf` omitted). */
+  static String encode(
+      List<Tracked> rows,
+      Config c,
+      Health h,
+      long genMs,
+      long observedAtMs,
+      String featuredId,
+      List<Airports.Marker> airports,
+      Weather weather,
+      List<TrackedView> tracked) {
     StringBuilder s = new StringBuilder(1024);
-    s.append("{\"v\":2,\"gen\":").append(genMs);
+    s.append("{\"v\":3,\"gen\":").append(genMs);
     s.append(",\"fa\":").append(Double.isNaN(h.fetchAgeS) ? "null" : num(h.fetchAgeS, 1));
     s.append(",\"st\":").append(h.stale);
     s.append(",\"src\":").append(str(h.sourceId));
@@ -115,11 +115,10 @@ public final class PayloadEncoder {
     if (c.textPercent != 100) s.append(",\"ts\":").append(c.textPercent);
     if (c.radarBottom) s.append(",\"rp\":\"b\"");
     if (featuredId != null) s.append(",\"ft\":").append(str(featuredId));
-    if (change != null) s.append(",\"pn\":").append(change.previousListRows);
     s.append(",\"ac\":[");
     for (int i = 0; i < rows.size(); i++) {
       if (i > 0) s.append(',');
-      aircraft(s, rows.get(i), genMs, observedAtMs, change, true, c.cityNames);
+      aircraft(s, rows.get(i), genMs, observedAtMs, c.cityNames);
     }
     s.append("],\"ap\":[");
     for (int i = 0; i < airports.size(); i++) {
@@ -131,21 +130,7 @@ public final class PayloadEncoder {
     }
     s.append(']');
     if (weather != null) s.append(",\"wx\":").append(wx(weather));
-    if (change != null && !change.gone.isEmpty()) {
-      s.append(",\"gone\":[");
-      for (int i = 0; i < change.gone.size(); i++) {
-        if (i > 0) s.append(',');
-        aircraft(
-            s,
-            change.gone.get(i),
-            genMs,
-            observedAtMs,
-            change,
-            false,
-            c.cityNames); // no trail: not drawn
-      }
-      s.append(']');
-    }
+    if (tracked != null && !tracked.isEmpty()) s.append(",\"tf\":").append(tf(tracked, genMs));
     s.append('}');
     return s.toString();
   }
@@ -169,27 +154,66 @@ public final class PayloadEncoder {
     return s.toString();
   }
 
+  /**
+   * `[{s: a|l|x|w, cs, nn, id, o, d, ta, pg, te, ls, la, ia}]`, at most two, main first. See
+   * docs/payload.md. Remaining distance, progress and arrival time are estimates and are omitted
+   * whenever the route or the speed is unknown.
+   */
+  static String tf(List<TrackedView> views, long genMs) {
+    StringBuilder s = new StringBuilder("[");
+    for (int i = 0; i < views.size(); i++) {
+      TrackedView v = views.get(i);
+      TrackedFlights.Flight f = v.flight;
+      if (i > 0) s.append(',');
+      s.append("{\"s\":\"").append(stateLetter(f.state)).append('"');
+      s.append(",\"cs\":").append(str(f.entry.callsign));
+      opt(s, "nn", f.entry.nickname);
+      if (f.hex != null) s.append(",\"id\":").append(str(f.hex));
+      if (f.state == TrackedFlights.State.WAITING) {
+        s.append('}');
+        continue;
+      }
+      opt(s, "o", v.info.origin);
+      opt(s, "d", v.info.destination);
+      double ta = Eta.distanceM(f.last, f.destLat, f.destLon);
+      if (f.state == TrackedFlights.State.AIRBORNE || f.state == TrackedFlights.State.LOST) {
+        optNum(s, "ta", ta, 0);
+        double total = Geo.distanceM(v.info.originLat, v.info.originLon, f.destLat, f.destLon);
+        if (!Double.isNaN(ta) && total > 1000)
+          optNum(s, "pg", Math.max(0, Math.min(1, 1 - ta / total)), 2);
+        double eta = f.etaS();
+        if (!Double.isNaN(eta)) s.append(",\"te\":").append(genMs + Math.round(eta * 1000));
+        if (f.state == TrackedFlights.State.LOST)
+          s.append(",\"ls\":").append(Math.max(0, (genMs - f.lastSeenMs) / 1000));
+      } else if (f.state == TrackedFlights.State.LANDED) {
+        s.append(",\"la\":").append(f.landedAtMs);
+      }
+      if (v.inRange) s.append(",\"ia\":true");
+      s.append('}');
+    }
+    return s.append(']').toString();
+  }
+
+  private static char stateLetter(TrackedFlights.State st) {
+    switch (st) {
+      case AIRBORNE:
+        return 'a';
+      case LOST:
+        return 'l';
+      case LANDED:
+        return 'x';
+      default:
+        return 'w';
+    }
+  }
+
   private static void aircraft(
-      StringBuilder s,
-      Tracked t,
-      long genMs,
-      long observedAtMs,
-      Transition change,
-      boolean withTrail,
-      boolean cityNames) {
+      StringBuilder s, Tracked t, long genMs, long observedAtMs, boolean cityNames) {
     Aircraft a = t.aircraft;
     double ageS = a.positionAgeS + (genMs - observedAtMs) / 1000.0;
     s.append("{\"id\":").append(str(a.hex));
     s.append(",\"x\":").append(Math.round(t.x)).append(",\"y\":").append(Math.round(t.y));
     s.append(",\"a\":").append(num(Math.max(0, ageS), 1));
-    if (change != null && change.previousSlot.containsKey(a.hex))
-      s.append(",\"pv\":").append(change.previousSlot.get(a.hex));
-    double[] jump = change == null ? null : change.jump.get(a.hex);
-    if (jump != null && withTrail)
-      s.append(",\"jx\":")
-          .append(Math.round(jump[0]))
-          .append(",\"jy\":")
-          .append(Math.round(jump[1]));
     opt(s, "cs", a.callsign != null ? a.callsign : t.info.callsign);
     opt(s, "rg", registration(t));
     opt(s, "ty", a.type != null ? a.type : t.info.type);
@@ -206,10 +230,6 @@ public final class PayloadEncoder {
     optNum(s, "gs", a.groundSpeedMs, 1);
     optNum(s, "trk", a.trackDeg, 0);
     optNum(s, "vr", a.verticalRateMs, 1);
-    if (!withTrail) {
-      s.append('}');
-      return;
-    }
     s.append(",\"tr\":[");
     for (int i = 0; i < t.trail.size(); i++) {
       TrailStore.Point p = t.trail.get(i);
@@ -241,7 +261,6 @@ public final class PayloadEncoder {
     return t.indexOf('.') < 0 ? t : t.replaceAll("0+$", "").replaceAll("\\.$", "");
   }
 
-  /** JSON string, with `<` escaped so a value can never close the page's script tag. */
   /**
    * Feed, then lookup, then (for a US hex) the N-number worked out from the address, so an aircraft
    * with nothing else still has a name. Display only: the general-aviation filter does not see it.

@@ -22,7 +22,7 @@ import java.util.Locale;
  * The prototype screen: band (featured aircraft and clock), list, footer and scope, laid out in the
  * HTML page's landscape units (960 x 480, style.css). Unlike the page it keeps state between
  * payloads, so a row slides to a new place and a new aircraft fades in without any bookkeeping from
- * Java (the pn/pv/gone fields exist only because the page is rebuilt on every publish).
+ * Java (the old HTML page needed pn/pv/gone for that; payload v3 dropped them).
  */
 final class ScopeView extends View {
   private static final int BG = 0xFF0B0F14, FG = 0xFFE8EEF5, DIM = 0xFFCDD8E3, LINE = 0xFF3A4A5C;
@@ -49,6 +49,7 @@ final class ScopeView extends View {
 
   private LinearGradient legendShader;
   private float legendX;
+  private boolean trackingMain; // a followed flight owns the band this frame
   private float u = 1; // screen pixels per layout unit
   private float ts = 1, tsc = 1; // text scale, and the clock's half-strength one (Layout)
   private Layout lay;
@@ -194,11 +195,55 @@ final class ScopeView extends View {
 
     Scene.Craft feat = scene.featured();
     boolean calm = "empty".equals(st[0]);
-    boolean solo = land && scene.presentCount() == 1 && m.msg == null && !m.idle && !isStale;
+    boolean tracking = false;
+    for (Model.Tracked t : m.tf) if (t.state != 'w') tracking = true;
+    trackingMain = tracking;
+    // A followed flight needs the band, so the large single-aircraft view stays out of its way.
+    boolean solo =
+        land && scene.presentCount() == 1 && m.msg == null && !m.idle && !isStale && !tracking;
 
     band(c, m, st, wall, tick, left, top, inner, contentAlpha, solo);
 
-    txt(c, srcText(m), left, footerTop + 17 * 0.9f * u, 17 * ts, DIM, regular, Paint.Align.LEFT, 1);
+    // Only one flight owns the band. Any other followed flight (a second one in the air, or one
+    // that
+    // has not been seen yet, which would hold the band for hours) is one cyan footer line, so a
+    // friend never disappears; the source line returns when none is left.
+    Model.Tracked other = null;
+    boolean first = true;
+    for (Model.Tracked t : m.tf) {
+      if (t.state == 'w') {
+        if (other == null) other = t;
+      } else if (first) {
+        first = false; // the band's flight
+      } else {
+        other = t; // a second flight that is not waiting outranks a waiting one
+        break;
+      }
+    }
+    if (other != null) {
+      String wt = "Tracking " + TrackedText.slim(other, m, wall);
+      txt(
+          c,
+          ellipsize(wt, 20 * ts, leftW, regular),
+          left,
+          footerTop + 18 * 0.9f * u,
+          20 * ts,
+          ACCENT,
+          regular,
+          Paint.Align.LEFT,
+          1);
+    } else {
+      txt(
+          c,
+          srcText(m),
+          left,
+          footerTop + 17 * 0.9f * u,
+          17 * ts,
+          DIM,
+          regular,
+          Paint.Align.LEFT,
+          1);
+    }
     if (calm) {
       calm(
           c,
@@ -313,6 +358,18 @@ final class ScopeView extends View {
 
     if (solo) return; // the one aircraft is shown large on the left instead
     float spotTop = (float) bandSpotTop * u;
+    Model.Tracked main = null;
+    for (Model.Tracked t : m.tf) {
+      if (t.state != 'w') {
+        main = t;
+        break;
+      }
+    }
+    if (main != null) {
+      // A followed flight takes the featured row (its blip on the scope keeps the featured ring).
+      trackedSpot(c, m, main, wall, left, spotTop, spotW, alpha);
+      return;
+    }
     boolean any = false;
     for (Scene.Craft k : scene.crafts.values()) {
       if (k.feat.x < 0.004f || k.listA <= 0) continue;
@@ -323,6 +380,99 @@ final class ScopeView extends View {
     }
     if (!any && !"ok".equals(st[0]) && !"empty".equals(st[0])) {
       txt(c, st[1], left, spotTop + 36 * u, 26 * ts, DIM, regular, Paint.Align.LEFT, alpha);
+    }
+  }
+
+  /**
+   * The followed flight's band form (layout A): chip with the nickname, route, the state line and a
+   * thin progress bar (an empty track when the progress is unknown). The second flight is in the
+   * footer.
+   */
+  private void trackedSpot(
+      Canvas c, Model m, Model.Tracked t, long wall, float left, float top, float spotW, float a) {
+    float ts = this.ts * (float) lay.tk; // heavier on a bigger screen (Layout.tk)
+    float y = top + 6 * u;
+    float a2 = t.state == 'l' ? 0.7f * a : a; // a lost signal is dimmed
+    String ty = null;
+    for (Scene.Craft k : scene.crafts.values()) if (k.id.equals(t.id)) ty = k.ac.ty;
+    // Not the featured aircraft's solid airline chip: an outline in the progress bar's cyan marks
+    // "your flight" at a glance (same colour as the bar and the plane on it).
+    float x = left + outlineChip(c, TrackedText.name(t), ty, left, y, 28 * ts, ACCENT, a2);
+    String r = TrackedText.route(t);
+    float rw = spotW - (x - left) - 12 * u;
+    if (r != null) route(c, r, x + 12 * u, y + 28 * ts * 0.95f * u, 26 * ts, false, DIM, rw, a2);
+    // A lost signal's longer wording stays small; the answer to "when" is the biggest thing on the
+    // band.
+    boolean lost = t.state == 'l';
+    float fsz = (lost ? 24 : 27) * ts, tsz = 22 * ts;
+    float fy = y + 28 * ts * 1.25f * u - 1 * u + fsz * 0.95f * u;
+    // The state line in three weights so the answer is readable across the room: the nickname (the
+    // person) bold, the countdown bold, the clock time and "est." dim. The callsign stays in the
+    // chip. A dot after the nickname keeps the person and the status apart (without it they read as
+    // one sentence).
+    float maxW = spotW - 30 * u;
+    String nn = TrackedText.nickname(t), st = TrackedText.state(t, m, wall), tail = "";
+    if (t.state != 'x' && st.startsWith("lands in") && st.contains(" · ")) {
+      tail = st.substring(st.indexOf(" · "));
+      st = st.substring(0, st.indexOf(" · "));
+    }
+    int stCol = t.state == 'x' ? HOT : lost ? DIM : FG;
+    float lx = left;
+    if (nn != null) {
+      String n = ellipsize(nn, fsz, maxW / 3, bold);
+      lx += txt(c, n, lx, fy, fsz, FG, bold, Paint.Align.LEFT, a2);
+      lx += txt(c, " · ", lx, fy, fsz, DIM, regular, Paint.Align.LEFT, a2);
+    }
+    Typeface sf = lost ? regular : bold;
+    String head = ellipsize(st, fsz, maxW - (lx - left), sf);
+    lx += txt(c, head, lx, fy, fsz, stCol, sf, Paint.Align.LEFT, a2);
+    if (!tail.isEmpty())
+      txt(
+          c,
+          ellipsize(tail, tsz, maxW - (lx - left), regular),
+          lx,
+          fy,
+          tsz,
+          DIM,
+          regular,
+          Paint.Align.LEFT,
+          a2);
+    double pg = TrackedText.progress(t);
+    float by = fy + 19 * ts / this.ts * u, bh = Math.max(2, 4 * ts / this.ts * u);
+    // Without progress (half-known route, no position yet) the bar is still drawn as an empty
+    // track, so the band keeps its height and nothing shifts when the lookup resolves.
+    if (Double.isNaN(pg)) pg = 0;
+    boolean placeholder = Double.isNaN(TrackedText.progress(t));
+    {
+      // The ends carry the airport codes (small, dim) so the bar reads as a journey.
+      float lsz = 19 * ts, gap = 8 * u, bw = spotW - 30 * u, base = by + bh / 2 + lsz * 0.35f * u;
+      float lw = t.o == null ? 0 : measure(t.o, lsz, regular) + gap;
+      float rwid = t.d == null ? 0 : measure(t.d, lsz, regular) + gap;
+      if (t.o != null) txt(c, t.o, left, base, lsz, FAINT, regular, Paint.Align.LEFT, a2);
+      if (t.d != null) txt(c, t.d, left + bw, base, lsz, FAINT, regular, Paint.Align.RIGHT, a2);
+      float x0 = left + lw, x1 = left + bw - rwid, span = x1 - x0;
+      fill.setStyle(Paint.Style.FILL);
+      fill.setColor(LINE);
+      fill.setAlpha((int) (255 * a2));
+      rect.set(x0, by, x1, by + bh);
+      c.drawRoundRect(rect, bh / 2, bh / 2, fill);
+      // A flight we cannot hear keeps its last progress in grey, not in the live colour.
+      fill.setColor(lost ? FAINT : t.state == 'x' ? HOT : ACCENT);
+      fill.setAlpha((int) (255 * a2));
+      rect.set(x0, by, x0 + span * (float) pg, by + bh);
+      c.drawRoundRect(rect, bh / 2, bh / 2, fill);
+      float ic = 20 * ts * u;
+      if (placeholder) {
+        // no aircraft on an empty track: its place along the way is unknown
+      } else if (t.state == 'x') {
+        // Arrived: a dot where the bar ends instead of an aircraft still in the air.
+        fill.setColor(HOT);
+        c.drawCircle(x1, by + bh / 2, 6 * u, fill);
+      } else {
+        // The aircraft at the head of the bar, nose to the right; it stays inside the bar's ends.
+        float hx = x0 + Math.max(ic / 2, Math.min(span - ic / 2, span * (float) pg));
+        icons.draw(c, ty, hx, by + bh / 2, ic, 90, lost ? FAINT : ACCENT, BG, (int) (255 * a2));
+      }
     }
   }
 
@@ -429,6 +579,9 @@ final class ScopeView extends View {
       boolean moving = k.feat.x > 0.004f && k.feat.x < 0.996f; // between list and band
       boolean listed = scene.isListed(k);
       if (!listed && !moving) continue;
+      // With a followed flight in the band the featured aircraft has no band form to slide into,
+      // so its leaving row must not linger as a ghost under the clock.
+      if (moving && !listed && trackingMain) continue;
       float a = alpha * k.listA * (float) (1 - k.feat.x);
       if (a <= 0) continue;
       if (k.row.stale) a *= 1 - 0.45f * (float) Math.min(1, k.row.over * 1000 / STALE_FADE_MS);

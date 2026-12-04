@@ -9,13 +9,13 @@ import me.jxl.kiosk.plugins.PluginHost;
 import org.json.JSONException;
 
 /**
- * The whole screen (band, list, scope, footer) drawn natively from the same payload JSON the HTML
- * page gets. In 0.10.0 it is a beta: a second screensaver beside the HTML one, which stays the
- * default. The HTML one is removed in a later release.
+ * The screensaver: the whole screen (band, list, scope, footer) drawn natively from the payload
+ * JSON the plugin builds. Registered under the key the HTML renderer used, so an existing mode
+ * selection keeps working.
  */
 public final class NativeScope {
-  public static final String KEY = "flights_native";
-  public static final String TITLE = "Nearby Flights (beta, native)";
+  public static final String KEY = "flights";
+  public static final String TITLE = "Nearby Flights";
 
   /** The newest payload. Written on the plugin thread, read on the main thread. */
   static volatile Model model;

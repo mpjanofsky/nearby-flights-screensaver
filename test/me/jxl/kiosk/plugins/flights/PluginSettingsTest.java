@@ -20,6 +20,13 @@ class PluginSettingsTest {
     return m;
   }
 
+  private static java.util.List<Tracked> oneRow() {
+    return new Selector()
+        .select(
+            PipelineTest.fetch(1000, PipelineTest.ac("a", "DAL100", null, "A3", 0.01, 0, false)),
+            PipelineTest.CFG);
+  }
+
   @Test
   void defaultsAndUnits() {
     PluginSettings s = PluginSettings.parse(ok());
@@ -217,7 +224,7 @@ class PluginSettingsTest {
     Config c = PluginSettings.parse(m).config;
     assertTrue(c.cityNames);
     assertTrue(c.withRadius(60 * 1852.0).cityNames);
-    java.util.List<Tracked> rows = TransitionTest.rows("a");
+    java.util.List<Tracked> rows = oneRow();
     Tracked t =
         rows.get(0)
             .withInfo(
@@ -331,5 +338,18 @@ class PluginSettingsTest {
     assertEquals(PluginSettings.engineKey(a), PluginSettings.engineKey(b));
     b.put("radiusNm", 20);
     assertFalse(PluginSettings.engineKey(a).equals(PluginSettings.engineKey(b)));
+  }
+
+  @Test
+  void trackedListNeverNeedsANewEngine() {
+    java.util.Map<String, Object> a = new java.util.HashMap<>(), b = new java.util.HashMap<>();
+    a.put("homeLat", "40");
+    b.putAll(a);
+    java.util.Map<String, Object> row = new java.util.HashMap<>();
+    row.put("flight", "DL1324");
+    row.put("name", "Sam");
+    b.put("trackedList", java.util.Collections.singletonList(row));
+    assertEquals(PluginSettings.engineKey(a), PluginSettings.engineKey(b));
+    assertEquals("Sam", PluginSettings.parse(b).trackedRows.get(0).get("name"));
   }
 }

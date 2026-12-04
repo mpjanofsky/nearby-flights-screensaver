@@ -15,10 +15,10 @@ class LayoutTest {
     Layout l = Layout.of(960, 480, 100, 4, false);
     assertEquals(Layout.Shape.LAND, l.shape);
     assertEquals(1, l.u, 1e-9);
-    assertEquals(88, l.bandH, EPS);
-    assertEquals(592, l.scopeX, EPS);
-    assertEquals(112, l.scopeY, EPS);
-    assertEquals(352, l.scopeSize, EPS);
+    assertEquals(96, l.bandH, EPS);
+    assertEquals(600, l.scopeX, EPS);
+    assertEquals(120, l.scopeY, EPS);
+    assertEquals(344, l.scopeSize, EPS);
     assertEquals(436, l.listBottom, EPS); // the third row ends at 436 (362 + 74)
     assertEquals(442, l.footerY, EPS);
     assertFalse(l.listFromTop);
@@ -61,18 +61,19 @@ class LayoutTest {
   void squarish() {
     Layout l = Layout.of(800, 800, 100, 4, false);
     assertEquals(Layout.Shape.SQ, l.shape);
-    assertEquals(1.0256, l.u, 0.0005);
-    assertEquals(105.1, l.bandH, EPS);
+    assertEquals(1.0152, l.u, 0.0005);
+    assertEquals(113.1, l.bandH, EPS);
     assertEquals(260, l.scopeSize, EPS);
-    assertEquals(129.1, l.scopeY, EPS);
-    assertEquals(397, l.listTop, EPS);
+    assertEquals(137.1, l.scopeY, EPS);
+    assertEquals(405.1, l.listTop, EPS);
   }
 
   @Test
   void squarishBandGrowsWithTextSize() {
-    // Measured on the HTML page at 800 x 800 (private/scripts/measure-layout.mjs): 108.8 and 113.7.
-    assertEquals(108.8, Layout.of(800, 800, 105, 4, false).bandH, 0.7);
-    assertEquals(113.7, Layout.of(800, 800, 110, 4, false).bandH, 0.1);
+    // Measured on the HTML page at 800 x 800 (private/scripts/measure-layout.mjs): 108.8 and 113.7,
+    // plus the native view's extra 8 units for the tracked bar row.
+    assertEquals(108.8 + Layout.BAND_EXTRA, Layout.of(800, 800, 105, 4, false).bandH, 0.7);
+    assertEquals(113.7 + Layout.BAND_EXTRA, Layout.of(800, 800, 110, 4, false).bandH, 0.1);
   }
 
   @Test

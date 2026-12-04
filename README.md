@@ -1,24 +1,19 @@
 # ✈️ Nearby Flights
 
-A screensaver for [Kiosk Satellite](https://kiosksatellite.com) that shows the aircraft flying over
-the coordinates you enter, live.
+A screensaver plugin for [Kiosk Satellite](https://kiosksatellite.com) that shows the aircraft flying over
+coordinates you enter, tracks flights you specify, and shows the weather. Flights can be fed from your own
+ADS-B receiver or an external source.
 
 ![The screensaver running: the closest aircraft in the top band, three more in a list, and a radar-style scope with a sweeping wedge](docs/images/demo.gif)
 
 *The sample screens in this README use made-up traffic. The scope is a sketch of where things are,
 not a map.*
 
-> 🧪 **New: a beta native screensaver.** Version 0.10.0 adds a second screensaver, **Nearby Flights
-> (beta, native)**, that is drawn directly. This allows for smoother animation, like labels that glide
-> into place and aircraft that fade in.
->
-> - **Nothing changes unless you switch:** the original version stays the default for now.
-> - **To try it:** change your screensaver setting to **Nearby Flights (beta, native)** in the Kiosk
->   Satellite screensaver settings.
-> - Kiosk Satellite 2026.10.35 or newer is required.
-> - The natively drawn screensaver will replace the original version in a future release.
-> - **New features land in the beta first.** City names and weather (new in 0.10.1) show only in the
->   native screensaver. Both are off by default; see [Settings](#-settings).
+> 🆕 **0.11.0:** the screensaver is now drawn natively, with labels that glide into place and aircraft
+> that fade in. It replaces the earlier page-based version and the "beta (native)" choice. If you
+> were on the beta, the plugin switches you to **Nearby Flights** by itself. This version needs
+> **Kiosk Satellite 2026.10.35 or newer**. New in this release: [followed flights](#-followed-flights)
+> and a settings page grouped by topic.
 >
 > Notice anything strange? Open an issue and include your screen size and device.
 
@@ -28,10 +23,9 @@ not a map.*
 - [Supported devices](#-supported-devices)
 - [Install](#-install)
 - [What's on the screen](#-whats-on-the-screen)
-- [Settings](#-settings)
-- [How accurate is it?](#-how-accurate-is-it)
+- [Settings](#-settings) ([full reference](docs/settings.md))
 - [Privacy](#-privacy)
-- [Troubleshooting](#-troubleshooting)
+- [Troubleshooting](#-troubleshooting) ([more](docs/troubleshooting.md))
 - [Data and credits](#-data-and-credits)
 - [More](#-more)
 
@@ -41,10 +35,13 @@ not a map.*
   direction and altitude, with a little arrow if it's climbing or descending.
 - 📋 **A list of the next ones**, closest first, with altitude colors from green (low) to purple (high).
 - 📡 **A radar-style scope** with you at the center, nearby airports, and a short trail behind every aircraft.
-- 🏙️ **City names instead of airport codes** (optional, beta native screensaver): for example, Chicago
+- 🏙️ **City names instead of airport codes**: for example, Chicago
   to Tampa instead of ORD to TPA.
-- 🌤️ **Your weather under the clock** (optional, beta native screensaver): temperature, conditions
+- 🌤️ **Your weather under the clock**: temperature, conditions
   and wind from a Home Assistant weather entity.
+- 🧭 **Follow a flight**: type in a flight number, say a friend's
+  inbound flight, and it takes over the top band with where it is and when it lands, even when it is
+  far outside your radius.
 - 🌙 **A quiet-sky screen** for when nothing is around, and a clock in the corner.
 - 🔒 **Private by default:** your exact location stays on your device. See Privacy below.
 
@@ -53,21 +50,21 @@ or both. No account or key needed.
 
 ## 📱 Supported devices
 
-Requires Kiosk Satellite 2026.10.23 or newer (2026.10.35 for the beta native screensaver).
+Requires Kiosk Satellite 2026.10.35 or newer.
 
 Layouts rescale to landscape and portrait screens of any shape, from 800 × 480 up to 2560 × 1600.
 Tried it on something else? Please report how it looks.
 
 <table>
 <tr>
-<td><img src="docs/images/screen-1280x800.png" alt="1280 by 800 landscape: the list rows fill the height under the top band" width="360"></td>
-<td><img src="docs/images/screen-portrait-4x3.png" alt="768 by 1024 portrait: the top band, a larger scope, then the list" width="200"></td>
-<td><img src="docs/images/screen-portrait-tall.png" alt="800 by 1280 portrait: centred clock, the featured aircraft on three lines, the scope, then the list" width="200"></td>
+<td><img src="docs/images/screen-main.png" alt="Echo Show 5, 960 by 480 landscape: the featured aircraft on top, four more in a list, and the scope" width="360"></td>
+<td><img src="docs/images/screen-portal-landscape.png" alt="Portal Mini, 1280 by 800 landscape: the same layout with the weather under the clock" width="360"></td>
+<td><img src="docs/images/screen-portal-portrait.png" alt="Portal Mini rotated, 800 by 1280 portrait: the clock and weather, the featured aircraft, the scope, then the list" width="200"></td>
 </tr>
 <tr>
-<td align="center">1280 × 800 landscape</td>
-<td align="center">768 × 1024 portrait</td>
-<td align="center">800 × 1280 portrait</td>
+<td align="center">Echo Show 5 (960 × 480)</td>
+<td align="center">Portal Mini (1280 × 800) with weather</td>
+<td align="center">Portal Mini, portrait (800 × 1280)</td>
 </tr>
 </table>
 
@@ -105,8 +102,6 @@ screensaver by time of day overrides this plugin during those hours. Turn the sc
 
 ## 👀 What's on the screen
 
-![Open-arrow route in the top band, and a position-only target at the bottom of the list](docs/images/screen-route-tiers.png)
-
 - **Top band:** the featured aircraft, usually the closest one. It stays for at least 20 seconds,
   and changes after that only if something else is clearly closer, or when the **Featured aircraft hold**
   runs out (90 seconds by default).
@@ -114,20 +109,23 @@ screensaver by time of day overrides this plugin during those hours. Turn the sc
 - **Scope:** a radar-style view centered on the location you entered, with nearby airports marked.
   The closest aircraft gets a yellow circle.
 - **Bottom left:** the data feed source (local feed, internet feed, or both).
-- **Weather (optional):** with **Show weather** on in the beta native screensaver, one line under the
+- **Weather (optional):** with **Show weather** on, one line under the
   clock shows the parts you chose, for example `83° Partly cloudy · NE 10 mph`.
 
-### 🧭 About the routes
+### 🧭 Followed flights
 
-ADS-B doesn't carry a flight's route, so the plugin looks the callsign up in a community database
-of scheduled flights. It's a good guess, not a promise, so the screen shows how sure it is:
+Add a flight under **Followed flights** in the plugin's settings (for example `DL843`, with the person's
+name if you like). While it is airborne it takes the top band, wherever it is, with its route, a progress
+bar and an estimated arrival. Before takeoff and after landing it shows as a line at the bottom.
+Details, and what each state looks like: **[Followed flights](docs/followed-flights.md)**.
 
-| You see | Details |
-|---|---|
-| `ATL → MCO` | Origin and destination, both believed. |
-| `CVG →` in grey italics | Only the origin is trusted. |
-| Nothing after the callsign | No route. Private, military and small-airline flights usually don't get one. |
-| `~234BA0` and "Position only" | A target with no proper aircraft address, so no callsign or details. Altitude and distance are still real. |
+![A followed flight in the top band: the chip, route, name, a countdown and estimated arrival, and a progress bar from origin to destination](docs/images/screen-followed.png)
+
+### 🛣️ Routes
+
+The route under a callsign (`ATL → MCO`) is a good guess from a community database, not a promise.
+What the different forms mean, and how accurate positions, airlines and routes are:
+**[Routes and accuracy](docs/how-it-works.md)**.
 
 ### 💤 Other screens
 
@@ -138,83 +136,18 @@ of scheduled flights. It's a good guess, not a promise, so the screen shows how 
 
 ## 🔧 Settings
 
-Open the plugin's row in Plugin Manager. Changes apply straight away.
+Open the plugin's row in Plugin Manager. Changes apply straight away. Only your latitude and longitude
+are required. The settings are grouped:
 
-**📍 Location**
+- **📍 Location:** home coordinates, radius, and whether it may reach farther when the sky is empty.
+- **📡 Sources:** your own receiver, adsb.lol, or both.
+- **🎨 Display:** units, clock, text size, rows, city names, hiding general aviation.
+- **🧭 Followed flights:** the flights you want to follow.
+- **🌤️ Weather:** a Home Assistant weather line under the clock.
+- **🛠️ Advanced:** featured-aircraft hold, refresh rate, demo mode.
 
-| Setting | Default | What it does |
-|---|---|---|
-| Home latitude / longitude | empty | Decimal degrees, like `27.1234` and `-82.1234`. Required. |
-| Radius (nm) | 15 | How far out to look, 5 to 50. |
-| Radius limit | Hard | **Hard** stays inside the radius. **Soft** reaches farther while the list has empty rows. |
-| Soft reach (nm) | 60 | How far Soft may reach. Ignored on Hard. |
-
-**🎨 Display**
-
-| Setting | Default | What it does |
-|---|---|---|
-| Units | Aviation | **Aviation** (nautical miles, feet), **Metric** (km, m) or **Imperial** (miles, feet). |
-| Clock format | Device default | Follow the device locale, or choose **12 hour** or **24 hour**. Uses the device time zone. |
-| Text size (%) | 100 | Scales the type, 80 to 125. Larger text elides long lines sooner, and four rows may not fit on a short screen. |
-| Featured aircraft hold (s) | 90 | Longest the top band keeps one aircraft while others are in range, 10 to 300. A clearly closer aircraft can still take it sooner. |
-| Rows | 4 | List rows under the top band, 1 to 4. |
-| Radar position (portrait only) | Top | **Top**: under the featured aircraft. **Bottom**: below the list. Landscape ignores it. |
-| Show city names | Off | Show the route as city names (for example Chicago to Tampa) instead of airport codes, where the line has room. The text shrinks a little to fit, down to 85 %; otherwise the codes show. Needs the beta (native) screensaver. |
-| Hide general aviation | off | Hides light aircraft, helicopters and bare-registration callsigns. |
-| Demo: quiet sky | off | Always shows the empty-sky screen. |
-
-**🌤️ Weather**
-
-| Setting | Default | What it does |
-|---|---|---|
-| Show weather | Off | Show the current weather under the clock, from a Home Assistant weather entity. Needs the beta (native) screensaver. |
-| Weather entity | (none) | The Home Assistant weather entity to show, such as `weather.home`. Required for the weather line. Temperature and wind show in the units that entity uses. |
-| Temperature | On | Show the temperature in the weather line. |
-| Conditions | Icon and word | How the conditions (Sunny, Rain) show: **Icon and word**, **Word only**, **Icon only** or **Off**. |
-| Wind | Off | Add the wind to the line: **Speed**, or **Speed and direction** (for example `NW 8 mph`). It is the first thing dropped when the line is too long. |
-
-The rows after Show weather appear only while it is on. If the line is too long for the screen it gives way
-in this order: wind direction, wind, the condition word. The temperature stays.
-
-**📡 Sources**
-
-| Setting | Default | What it does |
-|---|---|---|
-| Primary source | Local feed | **Local feed**, **adsb.lol**, or **Local + adsb.lol** (uses both and merges them, so you see farther than your antenna reaches). |
-| Local feed URL | empty | Your receiver's `aircraft.json`, like `http://receiver.local:8080/data/aircraft.json`. |
-| Fallback source | adsb.lol | What to use when the primary source is unavailable. Choose None to turn it off. |
-| Refresh (s) | 10 | How often to fetch positions, 5 to 60 seconds. |
-
-### No receiver?
-
-Leave the local feed URL empty and the plugin uses adsb.lol on its own.
-
-### Have a receiver?
-
-Open your tar1090 page and add `/data/aircraft.json` to the same host and port. A page of JSON
-with a long `"aircraft"` list is the right address. The plugin only reads it.
-
-### Want to run your own receiver?
-
-A cheap USB radio and a Raspberry Pi are enough. The
-[ADS-B Ultrafeeder](https://github.com/sdr-enthusiasts/docker-adsb-ultrafeeder) project bundles
-everything (readsb and tar1090 included) in one Docker container, with a quick-start guide.
-
-Home receivers often don't hear callsigns or aircraft details for every plane, so the plugin fills
-those in from lookups a few seconds later. A new row can change as details arrive.
-
-## 🎯 How accurate is it?
-
-- **Positions and altitude** come straight from ADS-B: the latest fix your receiver or adsb.lol
-  has for each aircraft, usually a few seconds old. Anything older than a minute is dropped.
-  Between updates the scope slides each aircraft along its last known track.
-- **Airline and type** come from the callsign prefix (a table built into the plugin) and lookups by
-  the aircraft's hex code.
-- **Routes** are matched by callsign against a community database of scheduled flights. Airlines
-  reuse a callsign on different legs, so occasionally you'll see the other leg of the same flight
-  number, and out-and-back routes such as LGA-BOS-LGA could show the leg not being flown. The plugin
-  uses the aircraft's position, course and whether it is climbing or descending near an airport to
-  pick the leg, hides a route that doesn't fit, and would rather show less than guess.
+Every setting, its default and what it does: **[Settings reference](docs/settings.md)**. That page also
+covers connecting a receiver, or running without one.
 
 ## 🔒 Privacy
 
@@ -226,6 +159,9 @@ those in from lookups a few seconds later. A new row can change as details arriv
 - **adsb.lol** gets your location rounded to two decimals (about 1 km), with the radius plus
   1 nm, and sees your IP address. That applies whenever it's used: as primary, as the default
   fallback, or for the farther steps of Soft radius.
+- **Followed flights** ask [adsb.fi](https://adsb.fi) for each flight you follow, by callsign or aircraft
+  address only. No location is sent. Without any followed flights nothing is requested. The route lookup
+  for a followed flight goes to adsb.im like any other.
 - **Weather** comes from your own Home Assistant through Kiosk Satellite. The plugin makes no network
   call for it and never sees your Home Assistant credentials.
 - **Aircraft lookups** (airline, type, route) send only an aircraft's hex code or callsign, never a
@@ -236,26 +172,14 @@ those in from lookups a few seconds later. A new row can change as details arriv
 
 ## 🧰 Troubleshooting
 
-| What you see | What to check |
-|---|---|
-| The screensaver doesn't appear | Plugin switched on? Screensaver mode set to Nearby Flights? A Kiosk Satellite schedule can override it. |
-| "Nearby Flights" is missing from Screensaver mode, but the status line shows aircraft | Restart Kiosk Satellite: on one device the entry only appeared after a restart. If it is still missing, look for "Screensaver not registered (...)" on the status line (Kiosk Satellite refused the registration) and open an issue with that text and your Kiosk Satellite version. |
-| A message about settings | Latitude and longitude must be decimal numbers. The status line says what's wrong. |
-| "Quiet sky" all the time | Radius too small, or Hide general aviation is on. Try a bigger radius or Soft. Check Demo: quiet sky is off. |
-| "No new data" | The source isn't answering. Check the local feed URL in a browser. With the fallback on, it recovers by itself. |
-| Fewer aircraft than a tracking website | A home antenna hears only part of the sky. Try Local + adsb.lol. |
-| Airline or type is blank at first | They fill in a few seconds after an aircraft appears. |
-| A route looks wrong | Routes are a best guess. See About the routes above. |
-| Kiosk Satellite's clock covers the corner | Switch off its clock and weather widgets for the screensaver. |
-| The weather line doesn't show | Show weather is on, a Weather entity is picked, and the beta (native) screensaver is selected? The entity needs a temperature, and a temperature unit the plugin knows. Wind needs a known wind unit too. If the entity is unavailable the line is left out. |
-| A city name looks odd | City names are matched from airport data, so a few airports show a nearby town or an old name. Open an issue with the airport code. |
-| Very dim at night | Kiosk Satellite's adaptive brightness may be turning the panel down. |
+The most common ones:
 
-The status line also shows what the plugin is up to, for example
-`Primary source, 5 aircraft | rows with route 88%, airline 56%, callsign 99%; lookups 56 (err: hex 0, route 0), queue 0`.
-Low route percentages are normal. Worry about `err:` numbers that keep climbing or a queue that
-never empties, which means a lookup service isn't answering. Positions aren't affected. After three
-failed fetches it reads `Stale:` and the reason.
+- **The screensaver doesn't appear:** is the plugin switched on and Screensaver mode set to **Nearby
+  Flights**? A Kiosk Satellite schedule can override it.
+- **"Quiet sky" all the time:** the radius may be too small, or Hide general aviation is on.
+- **"No new data":** the source isn't answering. Check the local feed URL in a browser.
+
+More, including the weather line, followed flights and the status line: **[Troubleshooting](docs/troubleshooting.md)**.
 
 ## 🙏 Data and credits
 
@@ -267,6 +191,7 @@ What each service gives us, its terms and exactly what we send it are in
   [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/1-0/).
 - Routes: [adsb.im](https://adsb.im)'s route API, which serves community-maintained
   [standing data](https://github.com/vradarserver/standing-data) (CC0).
+- Followed flights: [adsb.fi](https://adsb.fi) opendata, personal non-commercial use.
 - Aircraft registration and type: [adsbdb.com](https://www.adsbdb.com), which credits PlaneBase.
   Queried live, not stored or republished.
 - Airports and city names: [OurAirports](https://ourairports.com) (public domain) and the Virtual Radar
@@ -280,6 +205,8 @@ keep to those limits.
 ## 📚 More
 
 - Ideas or problems? Open an issue.
+- Guides: [Settings reference](docs/settings.md), [Followed flights](docs/followed-flights.md),
+  [Routes and accuracy](docs/how-it-works.md), [Troubleshooting](docs/troubleshooting.md).
 - For developers: [building and changing it](docs/DEVELOPING.md) and the
   [payload format](docs/payload.md).
 

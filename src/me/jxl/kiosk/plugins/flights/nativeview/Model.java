@@ -43,6 +43,19 @@ final class Model {
     int trend; // -1 down, 0 level, 1 up
   }
 
+  /** One followed flight (payload `tf`); NaN / -1 / null mean the payload omitted it. */
+  static final class Tracked {
+    char state = 'w'; // a airborne, l lost, x landed, w waiting
+    String cs, nn, id, o, d;
+    double ta = Double.NaN, pg = Double.NaN;
+    long te = -1, la = -1;
+    int ls = -1;
+    boolean ia;
+  }
+
+  /** Followed flights, the main one first; empty when none. */
+  List<Tracked> tf = new ArrayList<>();
+
   long gen;
   double r = 15 * 1852, fa = Double.NaN;
   String u = "av", src = "net", clock, msg, ft;
@@ -65,8 +78,13 @@ final class Model {
 
   String wxWindUnit;
 
+  /** The payload contract version this parser reads (docs/payload.md). */
+  static final int VERSION = 3;
+
   static Model parse(String json, long receivedMs) throws JSONException {
     JSONObject o = new JSONObject(json);
+    // A payload from another contract version is refused; the view keeps drawing the last one.
+    if (o.optInt("v") != VERSION) throw new JSONException("payload version " + o.optInt("v"));
     Model m = new Model();
     m.gen = o.optLong("gen", receivedMs);
     m.r = o.optDouble("r", m.r);
@@ -99,6 +117,25 @@ final class Model {
         m.wxWindDeg = wx.has("wd") ? wx.optDouble("wd", Double.NaN) : Double.NaN;
         m.wxWindUnit = wx.optString("wu");
       }
+    }
+    JSONArray tf = o.optJSONArray("tf");
+    for (int i = 0; tf != null && i < tf.length(); i++) {
+      JSONObject j = tf.getJSONObject(i);
+      Tracked t = new Tracked();
+      String st = j.optString("s", "w");
+      t.state = st.isEmpty() ? 'w' : st.charAt(0);
+      t.cs = str(j, "cs");
+      t.nn = str(j, "nn");
+      t.id = str(j, "id");
+      t.o = str(j, "o");
+      t.d = str(j, "d");
+      t.ta = j.has("ta") ? j.optDouble("ta", Double.NaN) : Double.NaN;
+      t.pg = j.has("pg") ? j.optDouble("pg", Double.NaN) : Double.NaN;
+      t.te = j.optLong("te", -1);
+      t.la = j.optLong("la", -1);
+      t.ls = j.optInt("ls", -1);
+      t.ia = j.optBoolean("ia");
+      m.tf.add(t);
     }
     JSONArray ac = o.optJSONArray("ac");
     for (int i = 0; ac != null && i < ac.length(); i++) {

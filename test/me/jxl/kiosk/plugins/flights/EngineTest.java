@@ -64,8 +64,26 @@ class EngineTest {
     p.dNorth = 0.05;
     e.tick(30_000);
     assertEquals(2, s.out.size());
-    assertTrue(!s.out.get(0).contains("\"pn\""), "a first publish has nothing to animate from");
-    assertTrue(s.last().contains("\"pn\":0") && s.last().contains("\"pv\":0"), s.last());
+    assertTrue(!s.last().contains("\"pn\"") && !s.last().contains("\"pv\""), "no transition keys");
+  }
+
+  @Test
+  void aTrackedFlightInRangeTakesTheFeaturedSlotAndIsMarkedInRange() {
+    Fake p = new Fake("local");
+    Sink s = new Sink();
+    Engine e = new Engine(CFG, p, null, s, REFRESH);
+    me.jxl.kiosk.plugins.flights.track.Tracker t =
+        new me.jxl.kiosk.plugins.flights.track.Tracker(
+            me.jxl.kiosk.plugins.flights.track.TrackEntries.parse("DAL1 · Sam", 0, 0).entries,
+            null,
+            () -> 0L,
+            () -> true);
+    e.setTracker(t);
+    e.tick(0);
+    assertTrue(s.last().contains("\"ft\":\"a\""), s.last());
+    assertTrue(s.last().contains("\"tf\":[{\"s\":\"a\",\"cs\":\"DAL1\",\"nn\":\"Sam\""), s.last());
+    assertTrue(s.last().contains("\"ia\":true"), s.last());
+    assertTrue(e.statusText().contains("Tracking: 1 airborne"), e.statusText());
   }
 
   /** Reports one aircraft with no callsign, observed at the time it is asked (a real clock). */

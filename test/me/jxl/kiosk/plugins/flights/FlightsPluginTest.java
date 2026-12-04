@@ -34,9 +34,8 @@ class FlightsPluginTest {
       statuses.add(m);
     }
 
-    public void publishScreensaver(String key, String title, String html) {
-      published.add(html);
-    }
+    public void publishScreensaverView(
+        String key, String title, me.jxl.kiosk.plugins.OverlayFactory factory) {}
 
     public void subscribe(String event) {
       if (refuse) throw new UnsupportedOperationException("host.read not granted");
@@ -95,6 +94,7 @@ class FlightsPluginTest {
     FakeHost h = new FakeHost();
     FlightsPlugin p = new FlightsPlugin();
     try {
+      p.tap = h.published::add;
       p.start(h, settings());
       assertTrue(waitFor(() -> !h.published.isEmpty()), "the first tick publishes");
       assertFalse(isIdle(h.published.get(0)));
@@ -121,6 +121,7 @@ class FlightsPluginTest {
     h.initiallyActive = false;
     FlightsPlugin p = new FlightsPlugin();
     try {
+      p.tap = h.published::add;
       p.start(h, settings());
       assertTrue(
           waitFor(() -> !h.published.isEmpty() && isIdle(h.published.get(h.published.size() - 1))));
@@ -138,6 +139,7 @@ class FlightsPluginTest {
     h.mode = "clock";
     FlightsPlugin p = new FlightsPlugin();
     try {
+      p.tap = h.published::add;
       p.start(h, settings());
       assertTrue(
           waitFor(() -> !h.published.isEmpty() && isIdle(h.published.get(h.published.size() - 1))));
@@ -162,6 +164,7 @@ class FlightsPluginTest {
     h.mode = null;
     FlightsPlugin p = new FlightsPlugin();
     try {
+      p.tap = h.published::add;
       p.start(h, settings());
       assertTrue(waitFor(() -> !h.published.isEmpty()));
       assertFalse(isIdle(h.published.get(0)));
@@ -176,6 +179,7 @@ class FlightsPluginTest {
     refused.refuse = true;
     FlightsPlugin p = new FlightsPlugin();
     try {
+      p.tap = refused.published::add;
       p.start(refused, settings());
       assertTrue(waitFor(() -> !refused.published.isEmpty()));
       assertFalse(isIdle(refused.published.get(0)));
@@ -188,6 +192,7 @@ class FlightsPluginTest {
     failed.initiallyActive = null;
     p = new FlightsPlugin();
     try {
+      p.tap = failed.published::add;
       p.start(failed, settings());
       assertTrue(waitFor(() -> !failed.published.isEmpty()));
       assertFalse(isIdle(failed.published.get(0)));

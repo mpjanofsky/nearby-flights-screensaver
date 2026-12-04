@@ -177,7 +177,15 @@ public final class Enricher {
             route == null ? null : route.origin,
             route == null || (icao != null && STALE_DESTINATION_AIRLINES.contains(icao))
                 ? null
-                : route.destination)
+                : route.destination,
+            route == null ? Double.NaN : route.originLat,
+            route == null ? Double.NaN : route.originLon,
+            route == null || (icao != null && STALE_DESTINATION_AIRLINES.contains(icao))
+                ? Double.NaN
+                : route.destLat,
+            route == null || (icao != null && STALE_DESTINATION_AIRLINES.contains(icao))
+                ? Double.NaN
+                : route.destLon)
         .withCallsign(a.callsign == null ? callsign : null);
   }
 
@@ -287,7 +295,7 @@ public final class Enricher {
         }
       }
     }
-    return r.leg(r.stops[pick], r.stops[pick + 1]);
+    return r.legAt(pick);
   }
 
   /** Cosine of the angle between two bearings: 1 when they agree, -1 when opposite. */

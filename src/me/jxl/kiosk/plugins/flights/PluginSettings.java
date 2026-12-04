@@ -14,11 +14,19 @@ public final class PluginSettings {
       BOTH = "Local + adsb.lol",
       NONE = "None";
 
-  /** Settings that only the weather line reads; changing them never needs a new engine. */
+  /**
+   * Settings that only the weather line or the tracked flights read; changing them never needs a
+   * new engine.
+   */
   private static final java.util.Set<String> WEATHER_KEYS =
       new java.util.HashSet<>(
           java.util.Arrays.asList(
-              "showWeather", "weatherEntity", "weatherTemp", "weatherConditions", "weatherWind"));
+              "showWeather",
+              "weatherEntity",
+              "weatherTemp",
+              "weatherConditions",
+              "weatherWind",
+              "trackedList"));
 
   /**
    * The settings with the weather ones left out. When two maps give equal keys, only the weather
@@ -44,6 +52,9 @@ public final class PluginSettings {
   /** Weather pieces to show ({@link Weather#show} letters); never empty when an entity is set. */
   public final String weatherShow;
 
+  /** The "Followed flights" list rows (empty: none). Read-only maps as KS hands them over. */
+  public final java.util.List<Map<String, Object>> trackedRows;
+
   /** Null when the settings are usable; otherwise a message safe to show (no values echoed). */
   public final String error;
 
@@ -56,6 +67,7 @@ public final class PluginSettings {
       String weatherEntity,
       String weatherProblem,
       String weatherShow,
+      java.util.List<Map<String, Object>> trackedRows,
       String error) {
     this.config = config;
     this.primary = primary;
@@ -65,6 +77,7 @@ public final class PluginSettings {
     this.weatherEntity = weatherEntity;
     this.weatherProblem = weatherProblem;
     this.weatherShow = weatherShow;
+    this.trackedRows = trackedRows;
     this.error = error;
   }
 
@@ -135,7 +148,18 @@ public final class PluginSettings {
         entity,
         wxProblem,
         wxShow,
+        rows(m.get("trackedList")),
         err);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static java.util.List<Map<String, Object>> rows(Object o) {
+    java.util.List<Map<String, Object>> out = new java.util.ArrayList<>();
+    if (!(o instanceof java.util.List)) return out;
+    for (Object r : (java.util.List<Object>) o) {
+      if (r instanceof Map) out.add((Map<String, Object>) r);
+    }
+    return out;
   }
 
   private static String clockCode(String label) {

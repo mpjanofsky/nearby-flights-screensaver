@@ -8,7 +8,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
+import java.util.function.Consumer;
 import me.jxl.kiosk.plugins.KioskPlugin;
 import me.jxl.kiosk.plugins.PluginHost;
 import me.jxl.kiosk.plugins.flights.enrich.AdsbImRoutes;
@@ -17,10 +17,15 @@ import me.jxl.kiosk.plugins.flights.enrich.AdsbdbLookup;
 import me.jxl.kiosk.plugins.flights.enrich.Enricher;
 import me.jxl.kiosk.plugins.flights.enrich.MergedHexLookup;
 import me.jxl.kiosk.plugins.flights.nativeview.NativeScope;
+import me.jxl.kiosk.plugins.flights.source.AdsbFiTrackSource;
 import me.jxl.kiosk.plugins.flights.source.MergedSource;
 import me.jxl.kiosk.plugins.flights.source.NetCooldown;
 import me.jxl.kiosk.plugins.flights.source.ReadsbJsonSource;
 import me.jxl.kiosk.plugins.flights.source.SourceAdapter;
+import me.jxl.kiosk.plugins.flights.track.RowSync;
+import me.jxl.kiosk.plugins.flights.track.TrackEntries;
+import me.jxl.kiosk.plugins.flights.track.TrackRows;
+import me.jxl.kiosk.plugins.flights.track.Tracker;
 import me.jxl.kiosk.plugins.flights.weather.HaWeatherSource;
 import me.jxl.kiosk.plugins.flights.weather.Weather;
 import me.jxl.kiosk.plugins.flights.weather.WeatherSource;
@@ -31,12 +36,10 @@ import me.jxl.kiosk.plugins.flights.weather.WeatherSource;
 public final class FlightsPlugin implements KioskPlugin {
   static final String USER_AGENT =
       "nearby-flights-screensaver (+https://github.com/mpjanofsky/nearby-flights-screensaver)";
-  private static final String KEY = "flights", TITLE = "Nearby Flights";
+  private static final String TITLE = "Nearby Flights";
 
   /** KS names a plugin screensaver `plugin:PLUGIN_ID:KEY` (the id is the manifest's). */
-  static final String MODE_ID = "plugin:nearby-flights:" + KEY;
-
-  static final String NATIVE_MODE_ID = "plugin:nearby-flights:" + NativeScope.KEY;
+  static final String MODE_ID = "plugin:nearby-flights:" + NativeScope.KEY;
 
   private PluginHost host;
   private ScheduledExecutorService worker;
@@ -49,6 +52,13 @@ public final class FlightsPlugin implements KioskPlugin {
   private Map<String, Object> engineKey;
 
   private volatile Engine engine;
+
+  /** The tracked flights (null: none listed) and what was wrong with the list, for the status. */
+  private Tracker tracker;
+
+  private volatile String trackProblem;
+  private RowSync rowSync;
+  private boolean rowWriteWarned;
   private static final long SUMMARY_EVERY_MS = 5 * 60_000L;
   private long lastSummaryMs;
   private Enricher enricher;
@@ -92,16 +102,27 @@ public final class FlightsPlugin implements KioskPlugin {
     registerNative();
     configure(settings);
     watchScreensaver();
+    migrateOldMode();
     host.log("Nearby Flights started");
   }
 
-  /** The beta: a second, native-view screensaver beside the HTML one (the default). */
+  /**
+   * Registers the native-view screensaver. The host refuses when the screensaver capability is not
+   * granted, screensavers are unavailable, or Kiosk Satellite is older than native views (issue
+   * #10): the plugin then never appears in its screensaver list while the data side looks healthy,
+   * so say so on the status line. The host's message is about the host, never about our data, so it
+   * is safe to show, shortened.
+   */
   private void registerNative() {
     try {
       NativeScope.register(host);
+      publishProblem = null;
     } catch (RuntimeException | LinkageError e) {
-      // Safe: a Kiosk Satellite without native screensavers just does not list the beta mode.
-      host.log("native screensaver unavailable: " + e.getClass().getSimpleName());
+      String msg = e.getMessage() == null ? "" : ": " + e.getMessage();
+      publishProblem =
+          e.getClass().getSimpleName() + (msg.length() > 80 ? msg.substring(0, 80) : msg);
+      host.log("screensaver not registered: " + publishProblem);
+      host.status("Screensaver not registered (" + publishProblem + ")", true);
     }
   }
 
@@ -122,6 +143,52 @@ public final class FlightsPlugin implements KioskPlugin {
     } catch (RuntimeException e) {
       // Safe: without the signal we poll whenever the plugin is enabled, as before.
       host.log("screensaver state unavailable: " + e.getClass().getSimpleName());
+    }
+  }
+
+  /** The 0.10.x beta screensaver key; 0.11.0 registers the native view as plain `flights`. */
+  static final String OLD_BETA_MODE_ID = "plugin:nearby-flights:flights_native";
+
+  /** Shown on the status line after a switch from the old beta mode (null: none happened). */
+  private volatile String migrateNote;
+
+  /**
+   * A device left on the 0.10.x beta mode would show a black screen, because that key no longer
+   * exists. Switch it to the native view's new key. Called at start and whenever the mode is read;
+   * the callbacks only record a note, so the 3 s lifecycle deadline is never at risk.
+   */
+  private void migrateOldMode() {
+    try {
+      host.executeCommand(
+          "getScreensaverMode",
+          Collections.<String, Object>emptyMap(),
+          (ok, data, error) -> {
+            if (ok
+                && data instanceof Map
+                && OLD_BETA_MODE_ID.equals(((Map<?, ?>) data).get("mode"))) switchFromOldMode();
+          });
+    } catch (RuntimeException e) {
+      host.log("old mode check unavailable: " + e.getClass().getSimpleName());
+    }
+  }
+
+  private void switchFromOldMode() {
+    try {
+      host.executeCommand(
+          "setScreensaverMode",
+          Collections.<String, Object>singletonMap("mode", MODE_ID),
+          (ok, data, error) -> {
+            String e = error == null ? "" : ": " + error;
+            migrateNote =
+                ok
+                    ? "Switched the screensaver from the old beta to Nearby Flights"
+                    : "Could not leave the old beta screensaver"
+                        + (e.length() > 60 ? e.substring(0, 60) : e);
+            host.log(migrateNote);
+          });
+    } catch (RuntimeException e) {
+      migrateNote = "Could not leave the old beta screensaver: " + e.getClass().getSimpleName();
+      host.log(migrateNote);
     }
   }
 
@@ -151,7 +218,8 @@ public final class FlightsPlugin implements KioskPlugin {
             if (ok && data instanceof Map) {
               Object mode = ((Map<?, ?>) data).get("mode");
               if (mode instanceof String) {
-                ours = MODE_ID.equals(mode) || NATIVE_MODE_ID.equals(mode);
+                ours = MODE_ID.equals(mode);
+                if (OLD_BETA_MODE_ID.equals(mode)) switchFromOldMode();
                 // KS labels ours "Title (Plugin Name)", which repeats itself here.
                 modeLabel = ours ? TITLE : labelOf((String) mode, ((Map<?, ?>) data).get("modes"));
               } else {
@@ -223,6 +291,7 @@ public final class FlightsPlugin implements KioskPlugin {
     if (engineKey != null && key.equals(engineKey)) {
       // Only weather settings changed: keep the engine and its aircraft, swap the weather source.
       startWeather(s);
+      startTracking(s);
       return;
     }
     engineKey = key;
@@ -231,6 +300,7 @@ public final class FlightsPlugin implements KioskPlugin {
     if (s.error != null) {
       engine = null;
       startWeather(s); // closes the old source and logs the problem
+      stopTracking();
       host.status(s.error, true);
       // Say so on the screen too, instead of leaving the last screen to count up as stale.
       publish(PayloadEncoder.message(s.error, System.currentTimeMillis()), 0);
@@ -263,6 +333,7 @@ public final class FlightsPlugin implements KioskPlugin {
             enricher);
     // After the engine exists: the host delivers the first snapshot at once, and it must land here.
     startWeather(s);
+    startTracking(s);
     // Daemon thread: a stuck request must never hold up the host's 3 s lifecycle deadline.
     worker =
         Executors.newSingleThreadScheduledExecutor(
@@ -301,6 +372,117 @@ public final class FlightsPlugin implements KioskPlugin {
           Engine e = engine;
           if (e != null) e.setWeather(shown);
         });
+  }
+
+  /**
+   * (Re)reads the "Tracked flights" list. No list means no tracker and no requests at all. The
+   * lookups run on their own thread and pause while the screensaver is not showing.
+   */
+  private void startTracking(PluginSettings s) {
+    long now = System.currentTimeMillis();
+    if (rowSync == null) {
+      rowSync =
+          new RowSync(
+              callsign -> {
+                // adsb.im route by callsign only, never a position (docs/DATA-SOURCES.md).
+                me.jxl.kiosk.plugins.flights.enrich.Info i =
+                    new AdsbImRoutes(USER_AGENT).route(callsign);
+                if (i == null || i.origin == null || i.destination == null) return null;
+                return i.stops != null && i.stops.length >= 2
+                    ? String.join(" → ", i.stops)
+                    : i.origin + " → " + i.destination;
+              },
+              this::writeRows,
+              System::currentTimeMillis,
+              () -> java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()));
+      rowSync.onPass(this::publishDayChoices);
+      rowSync.start();
+    }
+    publishDayChoices();
+    // The list reaches the tracker as the text form it always read.
+    TrackEntries.Result r =
+        TrackEntries.parse(
+            TrackRows.toText(
+                TrackRows.resolve(
+                    s.trackedRows, now, java.util.TimeZone.getDefault().getOffset(now))),
+            now,
+            java.util.TimeZone.getDefault().getOffset(now));
+    trackProblem = r.problems.isEmpty() ? null : r.problems.get(0);
+    if (trackProblem != null) host.log("Tracked flights: " + trackProblem);
+    Engine e = engine;
+    if (r.entries.isEmpty()) {
+      stopTracking();
+      rowSync.set(s.trackedRows, null);
+      rowSync.kick();
+      if (e != null) e.setTracker(null);
+      return;
+    }
+    if (tracker == null) {
+      tracker =
+          new Tracker(
+              r.entries,
+              new AdsbFiTrackSource(USER_AGENT, new NetCooldown()),
+              System::currentTimeMillis,
+              () -> !paused);
+      tracker.start();
+    } else {
+      tracker.setEntries(r.entries);
+    }
+    if (e != null) e.setTracker(tracker);
+    rowSync.set(s.trackedRows, tracker);
+    rowSync.kick();
+  }
+
+  private long choicesDay = Long.MIN_VALUE;
+
+  /**
+   * Lists the next {@link TrackRows#CHOICE_DAYS} days for the Date picker in the Followed flights
+   * rows (ids are ISO dates). Redone when the local day changes. A Kiosk Satellite without plugin
+   * choices in list rows keeps a plain text box there, which still takes a typed date.
+   */
+  private void publishDayChoices() {
+    long now = System.currentTimeMillis();
+    long off = java.util.TimeZone.getDefault().getOffset(now);
+    long day = Math.floorDiv(now + off, 86_400_000L);
+    synchronized (this) {
+      if (day == choicesDay) return;
+      choicesDay = day;
+    }
+    String[][] c = TrackRows.dayChoices(now, off);
+    try {
+      host.setSettingChoices("trackedList.date", c[0], c[1]);
+    } catch (UnsupportedOperationException | LinkageError ex) {
+      host.log("Tracked flights: the date picker needs a newer Kiosk Satellite");
+    } catch (RuntimeException ex) {
+      synchronized (this) {
+        choicesDay = Long.MIN_VALUE; // try again on the next pass
+      }
+      host.log("Tracked flights: could not list the days (" + ex.getClass().getSimpleName() + ")");
+    }
+  }
+
+  /** Writes the list through the host; old hosts lack it. */
+  private void writeRows(Map<String, Object> values) {
+    try {
+      host.updateSettings(values);
+    } catch (UnsupportedOperationException | LinkageError ex) {
+      // KS older than 2026.10.30 cannot take writes from a plugin: the list still works, it just
+      // keeps "Today" as typed. Say so once.
+      if (!rowWriteWarned)
+        host.log("Tracked flights: date pinning and expiry need a newer Kiosk Satellite");
+      rowWriteWarned = true;
+    } catch (RuntimeException ex) {
+      host.log(
+          "Tracked flights: could not save the list status ("
+              + ex.getClass().getSimpleName()
+              + ")");
+    }
+  }
+
+  private void stopTracking() {
+    if (tracker != null) tracker.stop();
+    tracker = null;
+    trackProblem = null;
   }
 
   private static SourceAdapter NONE_OR(String name, String url, NetCooldown net) {
@@ -361,43 +543,13 @@ public final class FlightsPlugin implements KioskPlugin {
     schedule(gen, delay);
   }
 
-  /** The beta view takes the same payload, no new document. It must never block the HTML page. */
-  private void updateNative(String payloadJson) {
-    try {
-      NativeScope.update(payloadJson);
-    } catch (RuntimeException | LinkageError e) {
-      // Safe: the HTML screensaver is already published; the beta view just keeps its last payload.
-      host.log("native view update failed: " + e.getClass().getSimpleName());
-    }
-  }
-
-  private static String nativeStats() {
-    try {
-      return NativeScope.stats();
-    } catch (RuntimeException | LinkageError e) {
-      return null; // Safe: the status line only loses the beta's frame-rate note.
-    }
-  }
+  /** For tests: sees every payload handed to the view. */
+  volatile Consumer<String> tap;
 
   private void publish(String payloadJson, long genMs) {
-    try {
-      // replaceFirst: the page's own code must never contain the marker, but be safe anyway.
-      String html =
-          FlightsHtml.html().replaceFirst("/\\*PAYLOAD\\*/", Matcher.quoteReplacement(payloadJson));
-      host.publishScreensaver(KEY, TITLE, html);
-      publishProblem = null;
-      updateNative(payloadJson);
-    } catch (RuntimeException e) {
-      // The host refuses when the screensaver capability is not granted or screensavers are
-      // unavailable; the plugin then never appears in Kiosk Satellite's screensaver list while the
-      // data side looks healthy (issue #10). Say so on the status line. The host's message is
-      // about the host, never about our data, so it is safe to show, shortened.
-      String msg = e.getMessage() == null ? "" : ": " + e.getMessage();
-      publishProblem =
-          e.getClass().getSimpleName() + (msg.length() > 80 ? msg.substring(0, 80) : msg);
-      host.log("publish refused: " + publishProblem);
-      host.status("Screensaver not registered (" + publishProblem + ")", true);
-    }
+    NativeScope.update(payloadJson); // the view redraws from it; no document is rebuilt
+    Consumer<String> t = tap;
+    if (t != null) t.accept(payloadJson);
   }
 
   /**
@@ -407,8 +559,12 @@ public final class FlightsPlugin implements KioskPlugin {
   private String withPublishProblem(String text) {
     String p = publishProblem, m = modeProblem;
     String out = p == null ? text : text + " | Screensaver not registered (" + p + ")";
-    String nativeStats = nativeStats();
+    String nativeStats = NativeScope.stats();
     if (nativeStats != null) out += " | " + nativeStats;
+    if (migrateNote != null) out += " | " + migrateNote;
+    if (trackProblem != null) out += " | Tracked flights: " + trackProblem;
+    RowSync rs = rowSync;
+    if (rs != null && !rs.summary().isEmpty()) out += " | Followed: " + rs.summary();
     if (weatherProblem != null) out += " | Weather: " + weatherProblem;
     else if (weatherSource != null && latestWeather == null)
       out += " | Weather: waiting for the entity's data";
@@ -433,6 +589,12 @@ public final class FlightsPlugin implements KioskPlugin {
   public void onEvent(String event, Map<String, Object> payload) {
     WeatherSource ws = weatherSource;
     if (ws != null && ws.onEvent(event, payload)) return;
+    if ("settings.choices".equals(event) || "settings.page".equals(event)) {
+      synchronized (this) {
+        choicesDay = Long.MIN_VALUE; // Refresh, or the page opened: list the days again
+      }
+      publishDayChoices();
+    }
     if ("ks.screensaver.state".equals(event) && payload != null) {
       Object active = payload.get("active");
       if (active instanceof Boolean) setActive((Boolean) active);
@@ -452,5 +614,8 @@ public final class FlightsPlugin implements KioskPlugin {
     applied = null; // a later start() with unchanged settings must rebuild, not skip as a no-op
     stopWorker();
     stopEnricher();
+    stopTracking();
+    if (rowSync != null) rowSync.stop();
+    rowSync = null;
   }
 }

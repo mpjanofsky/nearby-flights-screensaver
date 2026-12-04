@@ -270,7 +270,7 @@ class PipelineTest {
         PayloadEncoder.encode(
             rows, CFG, new PayloadEncoder.Health(2.5, false, "local"), 12000, 11000);
     JSONObject p = new JSONObject(json);
-    assertEquals(2, p.getInt("v"));
+    assertEquals(3, p.getInt("v"));
     assertFalse(p.has("pn") || p.has("gone")); // nothing to animate from on a first publish
     assertEquals(12000L, p.getLong("gen"));
     assertEquals("local", p.getString("src"));

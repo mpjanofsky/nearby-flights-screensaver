@@ -115,6 +115,35 @@ class EnricherTest {
   }
 
   @Test
+  void routeCoordinatesSurviveForTheTrackedFlightsEta() {
+    Lookup l =
+        new Lookup() {
+          public Info aircraft(String hex) {
+            return new Info("N1", "B739", null, null, null, null);
+          }
+
+          public Info route(String cs) {
+            return new Info(null, null, "DAL", "Delta", "DTW", "LAX", 42.2, -83.4, 33.9, -118.4);
+          }
+
+          public Info airline(String icao) {
+            return null;
+          }
+        };
+    Enricher e = new Enricher(l, 0);
+    Aircraft a =
+        new Aircraft(
+            "a38d36", "DAL1324", null, null, "A3", 39.37, -101.93, 10000, 230, 260, 0, 0, false);
+    e.infoFor(a, 0);
+    long now = drain(e, 0);
+    Info i = e.infoFor(a, now + 1);
+    assertEquals("LAX", i.destination);
+    assertEquals(33.9, i.destLat, 1e-9);
+    assertEquals(-118.4, i.destLon, 1e-9);
+    assertEquals(42.2, i.originLat, 1e-9);
+  }
+
+  @Test
   void copaIsNamedFromTheTableBeforeAnyLookup() {
     Info i = new Enricher(new Fake()).infoFor(ac("0c2f1e", "CMP393", null, null), 0);
     assertEquals("CMP", i.airlineIcao);

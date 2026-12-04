@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Embed the chosen ADS-B Radar aircraft icons into assets/flights/icons.js as plain SVG strings.
+"""Embed the chosen ADS-B Radar aircraft icons into private/scripts/icons-src/icons.js as plain SVG strings.
 
 Usage: scripts/gen-icons.py <folder with the pack's .svg files>
 Icons by ADS-B Radar for macOS - https://adsb-radar.com (free with a backlink; see docs/DATA-SOURCES.md).
@@ -12,7 +12,7 @@ import json, pathlib, re, sys
 KEYS = ("a0 a320 a330 a340 a380 a4 a7 b737 b747 b767 b777 b787 beechcraft c130 cessna crjx dh8a e195 "
         "erj f100 fa7x glf5 learjet md11 heavyfreighter").split()
 src = pathlib.Path(sys.argv[1])
-out = pathlib.Path(__file__).resolve().parent.parent / "assets" / "flights" / "icons.js"
+out = pathlib.Path(__file__).resolve().parent.parent / "private" / "scripts" / "icons-src" / "icons.js"
 
 
 def clean(t):

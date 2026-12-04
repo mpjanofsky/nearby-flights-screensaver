@@ -140,6 +140,24 @@ public final class Info {
         stops);
   }
 
+  /** The leg {@code i} of a multi-stop route, with that leg's own airport coordinates. */
+  public Info legAt(int i) {
+    return new Info(
+        registration,
+        type,
+        airlineIcao,
+        airlineName,
+        stops[i],
+        stops[i + 1],
+        path[2 * i],
+        path[2 * i + 1],
+        path[2 * i + 2],
+        path[2 * i + 3],
+        callsign,
+        null,
+        null);
+  }
+
   /** A copy reduced to one leg of a multi-stop route (the leg's own coordinates are not needed). */
   public Info leg(String origin, String destination) {
     return new Info(

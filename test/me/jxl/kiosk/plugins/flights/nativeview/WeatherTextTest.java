@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class WeatherTextTest {
   private static Model parse(String wx) throws Exception {
-    return Model.parse("{\"v\":2,\"gen\":1,\"ac\":[]" + wx + "}", 1);
+    return Model.parse("{\"v\":3,\"gen\":1,\"ac\":[]" + wx + "}", 1);
   }
 
   @Test

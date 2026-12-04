@@ -75,6 +75,11 @@ public final class ReadsbJsonSource implements SourceAdapter {
     return r;
   }
 
+  /** Pure: every aircraft in a response that has a position, wherever it is (tracked flights). */
+  static List<Aircraft> parseAll(String body) throws SourceException {
+    return parse(body, 0, 0, 0, Double.MAX_VALUE).aircraft;
+  }
+
   /** Pure: normalise a response body and keep aircraft with a position inside the radius. */
   static FetchResult parse(
       String body, long observedAtMs, double homeLat, double homeLon, double radiusM)

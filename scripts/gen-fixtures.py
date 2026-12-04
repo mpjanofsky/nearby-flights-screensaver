@@ -8,7 +8,7 @@ both together. Usage: scripts/gen-fixtures.py
 import json, math, pathlib
 
 OUT = pathlib.Path(__file__).resolve().parent.parent / "fixtures" / "payload"
-GEN = 1760000000000  # fixed so the files are byte-stable; the harness rewrites it
+GEN = 1760000000000  # fixed so the files are byte-stable; fixed time for byte-stable files
 NM, FT, KT = 1852.0, 0.3048, 1852 / 3600
 
 
@@ -22,7 +22,7 @@ def ac(id, x, y, gs_kt, trk, alt_ft, vr_fpm, a=2.0, trail_s=(60, 45, 30, 15, 0),
 
 
 def base(ac_list, **kw):
-    p = dict(v=2, gen=GEN, fa=2.0, st=False, src="local", r=int(15 * NM), u="av", ac=ac_list,
+    p = dict(v=3, gen=GEN, fa=2.0, st=False, src="local", r=int(15 * NM), u="av", ac=ac_list,
              ap=[dict(c="NRW", x=round(-5.2 * NM), y=round(8.1 * NM)),
                  dict(c="SPT", x=round(9.5 * NM), y=round(-3.4 * NM))])
     p.update(kw)
@@ -74,18 +74,6 @@ tiers = [
     ac("~234ba0", 7.0 * NM, 5.0 * NM, 120, 150, 3000, 0),
 ]
 
-# A refresh in which things moved: the previous publish had 3 list rows (pn=3) and the featured
-# a1b2c3. Now a4d5e6 is featured (it was list slot 1), a1b2c3 dropped to the list (pv 0), 0c7f81 moved
-# up from slot 3 to 2... ab12cd is new, and f00009 left (it was slot 2, so a ghost fades out).
-moved = [
-    dict(normal[1], pv=1, jx=-900, jy=250),  # scope: the last page drew it 900 m west, 250 m north of here
-    dict(normal[0], pv=0),
-    dict(normal[2], pv=3),
-    dict(normal[3]),
-]
-gone = [{k: v for k, v in ac("f00009", 4.0 * NM, -2.0 * NM, 200, 100, 5000, 0, cs="SKW5521", ty="E75L",
-                             al="SKW", an="SkyWest", o="DEN", d="SLC").items() if k != "tr"} | dict(pv=2)]
-
 # "Show city names" on: oc/dc carry the route as city names (a chain keeps a code where the table has no city).
 cities = [
     dict(normal[0], oc="Atlanta", dc="Orlando"),
@@ -94,12 +82,16 @@ cities = [
 ]
 
 fx = {
+    # Tracked flights: the main one is far outside the radius (no blip, no id match), the second has landed.
+    "tracked": base(normal, ft="a1b2c3", tf=[
+        dict(s="a", cs="DAL1324", nn="Sam", id="a77001", o="DTW", d="LAX", ta=1450000, pg=0.42, te=GEN + 11_400_000),
+        dict(s="x", cs="DAL843", id="a77002", o="MCO", d="DTW", la=GEN - 600_000),
+    ]),
     # Show weather on: wx carries the HA weather entity's condition, degrees C and the unit it shows them in.
     "weather": base(normal, ft="a1b2c3", wx=dict(c="partlycloudy", t=22.2, tu="F")),
     # Wind chosen as speed and direction: 3.6 m/s from 315 degrees shown as NW 8 mph (HA's unit).
     "weather-wind": base(normal, ft="a1b2c3", wx=dict(c="partlycloudy", t=22.2, tu="F", w=3.6, wu="mph", wd=315, sh="tcwd")),
     "city-names": base(cities, ft="a1b2c3"),
-    "transition": base(moved, ft="a4d5e6", pn=3, gone=gone),
     "list-mix": base(mix, ft="0c2f1e"),
     "route-tiers": base(tiers, ft="aa0001"),  # featured: origin only
     "route-tiers-b": base(tiers, ft="aa0003"),  # featured: no route

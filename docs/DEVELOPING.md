@@ -8,20 +8,20 @@ For people who want to build it from source or change it. If you only want to us
 - **Java plugin** (`src/`): fetches positions, looks up routes and aircraft details, chooses what
   to show and publishes it. Java 17 source, compiled with `--release 8` and converted to DEX for
   Android.
-- **Page** (`assets/flights/`): plain HTML, CSS and JavaScript with no build step and no
-  libraries. It draws whatever the plugin publishes and has no network or input.
+- **Native view** (`src/.../nativeview/`): a Canvas-drawn screensaver view (`ScopeView`, `Scene`,
+  `Model`, `Layout`). It draws whatever the plugin hands it and has no network or input.
 - **Payload** ([payload.md](payload.md)): the one message between the two. Positions in metres
-  from home, raw SI units. The page does unit display, projection and animation.
-- **Fixtures** (`fixtures/payload/`): sample payloads, shared by the Java tests, the page tests
-  and the harness.
+  from home, raw SI units. The view does unit display, projection and animation.
+- **Fixtures** (`fixtures/payload/`): sample payloads, shared by the Java tests.
 
-The split matters: no logic is written twice, and the page never learns where data came from.
+The split matters: no logic is written twice, and the view never learns where data came from.
+It needs Kiosk Satellite 2026.10.35 or newer (native screensaver views).
 
 ## Tools you need
 
 - JDK 17 (`JAVA_HOME` if it isn't on the path) and the Android SDK build-tools (for the DEX step).
   `tools/check-sdk.py` tells you what is missing.
-- Python 3 and a recent Node (for `node --test`).
+- Python 3.
 - For the checks: `scripts/fetch-test-deps.sh` downloads JUnit, org.json and google-java-format
   into `tools/lib/` and checks each file against the checksum Maven Central publishes.
 
@@ -44,20 +44,17 @@ commit. It pushes nothing.
 scripts/check.sh
 ```
 
-Prints failures only. It runs the page tests (`node --test`), the Java tests (JUnit against the
-fixtures), the payload schema and fixture drift check, the formatter, a `--release 8` compile of
+Prints failures only. It runs the Java tests (JUnit against the
+fixtures, which include the view's layout and drawing maths) and the fixture drift check, the formatter, a `--release 8` compile of
 the shipped sources, and a package size gate (3.5 MB; the limit is 4 MB).
 
 Run `scripts/format.sh` to format the Java sources.
 
 ## Try the screen without a device
 
-Open `harness/index.html` in a browser. It loads a fixture and has a control to simulate a
-publish, which recreates the page the way Kiosk Satellite does.
-
-`node scripts/review-screens.mjs <fixture> <age_s> <t_ms>` renders a fixture to a 960 × 480 PNG
-in `build/screens/` using headless Chrome. `scripts/gen-fixtures.py` regenerates the
-fixtures.
+The view's Android classes cannot run off a device, so the maths is in pure classes (`Layout`,
+`Scene`, `Model`, `Declutter`, `SkySim`) with JUnit tests. `scripts/gen-fixtures.py` regenerates
+the fixtures. To see it drawn, build and install on a device (below).
 
 ## Try it on a device
 
@@ -81,7 +78,7 @@ you need, and send the full map, or you wipe the rest.
 ## Adding a data source
 
 Every source sits behind a small interface and can be swapped by configuration, so a new one
-never touches the page or the payload.
+never touches the view or the payload.
 
 - Positions: implement `SourceAdapter` (`src/.../source/`). `ReadsbJsonSource` is the model; the
   local receiver and adsb.lol share it.
@@ -91,13 +88,13 @@ never touches the page or the payload.
 
 ## Changing the payload
 
-Update [payload.md](payload.md), the fixtures and the page's validator in the same commit. The
-payload carries a `v` key, and the page shows a "version mismatch" screen if it doesn't match.
+Update [payload.md](payload.md), the fixtures and the `Model` parser in the same commit. The
+payload carries a `v` key, and the `Model` parser refuses another version.
 
 ## Limits of the platform
 
-The page has no network and no input. The plugin's data map is limited to 32 KiB of scalars (we
-publish whole pages instead), at most 4 publishes a second, and lifecycle callbacks must return
+The view has no network and no input. Updates go to the view directly, so the host's publish
+limits (32 KiB data map, 4 publishes a second) do not apply. Lifecycle callbacks must return
 within 3 seconds, so all fetching happens on a background thread. The package must stay under 4 MB.
 
 ## Other documents

@@ -39,7 +39,32 @@ public final class PublishGate {
       String sourceId,
       long nowMs,
       Weather weather) {
+    return changed(rows, featuredId, c, stale, sourceId, nowMs, weather, null);
+  }
+
+  /** As above; a tracked flight changing state, route or arrival minute also needs a publish. */
+  public synchronized boolean changed(
+      List<Tracked> rows,
+      String featuredId,
+      Config c,
+      boolean stale,
+      String sourceId,
+      long nowMs,
+      Weather weather,
+      List<TrackedView> tracked) {
     StringBuilder s = new StringBuilder();
+    if (tracked != null) {
+      for (TrackedView v : tracked) {
+        double eta = v.flight.etaS();
+        s.append("|tf,")
+            .append(v.flight.entry.key())
+            .append(v.flight.state)
+            .append(v.inRange)
+            .append(v.info.origin)
+            .append(v.info.destination)
+            .append(Double.isNaN(eta) ? -1 : Math.round(eta / 120)); // a 2-minute step
+      }
+    }
     s.append(featuredId)
         .append('|')
         .append(stale)

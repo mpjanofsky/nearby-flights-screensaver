@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "nearby-flights",
   "name": "Nearby Flights",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "apiVersion": 1,
   "minAndroidSdk": 24,
-  "minAppVersion": "2026.10.23",
+  "minAppVersion": "2026.10.35",
   "entryClass": "me.jxl.kiosk.plugins.flights.FlightsPlugin",
   "description": "Nearby Flights screensaver: a list and a scope of the aircraft overhead, from your own receiver or adsb.lol.",
   "author": "Mike Janofsky",
@@ -64,7 +64,43 @@
       "step": 5,
       "default": 60,
       "group": "Location",
-      "description": "How far Soft may reach. Ignored when Radius limit is Hard."
+      "visibleWhen": { "key": "widenMode", "equals": "Soft" },
+      "description": "How far Soft may reach."
+    },
+    {
+      "key": "primarySource",
+      "title": "Primary source",
+      "type": "select",
+      "options": [
+        "Local feed",
+        "adsb.lol",
+        "Local + adsb.lol"
+      ],
+      "default": "Local feed",
+      "description": "Local + adsb.lol asks both every refresh and merges them: a home antenna hears only part of the traffic.",
+      "group": "Sources"
+    },
+    {
+      "key": "localUrl",
+      "title": "Local feed URL",
+      "type": "string",
+      "default": "",
+      "group": "Sources",
+      "description": "The readsb/tar1090 aircraft.json address, e.g. http://host:port/data/aircraft.json."
+    },
+    {
+      "key": "fallbackSource",
+      "title": "Fallback source",
+      "type": "select",
+      "options": [
+        "adsb.lol",
+        "Local feed",
+        "None"
+      ],
+      "default": "adsb.lol",
+      "group": "Sources",
+      "visibleWhen": { "key": "primarySource", "notEquals": "Local + adsb.lol" },
+      "description": "Used when the primary source is unavailable. Choose None to turn it off."
     },
     {
       "key": "units",
@@ -104,17 +140,6 @@
       "description": "Scales the type. Larger text elides long lines sooner, and four rows may not fit on a short screen."
     },
     {
-      "key": "featureHoldSec",
-      "title": "Featured aircraft hold (s)",
-      "type": "number",
-      "min": 10,
-      "max": 300,
-      "step": 5,
-      "default": 90,
-      "group": "Display",
-      "description": "Longest the top band keeps one aircraft while others are in range. A clearly closer aircraft can still take it sooner."
-    },
-    {
       "key": "maxRows",
       "title": "Rows",
       "type": "number",
@@ -143,7 +168,7 @@
       "type": "boolean",
       "default": false,
       "group": "Display",
-      "description": "Show the route as city names (for example Chicago to Tampa) where they fit, instead of airport codes. Falls back to codes when the line is too long or the airport has no city. Beta (native) screensaver only."
+      "description": "Show the route as city names (for example Chicago to Tampa) where they fit, instead of airport codes. Falls back to codes when the line is too long or the airport has no city."
     },
     {
       "key": "excludeGa",
@@ -154,57 +179,22 @@
       "description": "Hides light aircraft, helicopters and bare-registration callsigns."
     },
     {
-      "key": "demoQuiet",
-      "title": "Demo: quiet sky",
-      "type": "boolean",
-      "default": false,
-      "group": "Display",
-      "description": "Always show the empty-sky screen, to preview it. Turn off for normal use."
-    },
-    {
-      "key": "primarySource",
-      "title": "Primary source",
-      "type": "select",
-      "options": [
-        "Local feed",
-        "adsb.lol",
-        "Local + adsb.lol"
-      ],
-      "default": "Local feed",
-      "description": "Local + adsb.lol asks both every refresh and merges them: a home antenna hears only part of the traffic.",
-      "group": "Sources"
-    },
-    {
-      "key": "localUrl",
-      "title": "Local feed URL",
-      "type": "string",
-      "default": "",
-      "group": "Sources",
-      "description": "The readsb/tar1090 aircraft.json address, e.g. http://host:port/data/aircraft.json."
-    },
-    {
-      "key": "fallbackSource",
-      "title": "Fallback source",
-      "type": "select",
-      "options": [
-        "adsb.lol",
-        "Local feed",
-        "None"
-      ],
-      "default": "adsb.lol",
-      "group": "Sources",
-      "description": "Used when the primary source is unavailable. adsb.lol data is ODbL; see the README."
-    },
-    {
-      "key": "refreshSec",
-      "title": "Refresh (s)",
-      "type": "number",
-      "min": 5,
-      "max": 60,
-      "step": 5,
-      "default": 10,
-      "group": "Sources",
-      "description": "Seconds between position updates."
+      "key": "trackedList",
+      "title": "Followed flights",
+      "type": "list",
+      "default": [],
+      "group": "Followed flights",
+      "description": "Follow specific flights, such as a friend's inbound flight. While a followed flight is in the air it replaces the featured aircraft.",
+      "addTitle": "Add flight",
+      "maxItems": 12,
+      "row": { "title": "flight", "subtitle": ["name", "date"] },
+      "fields": [
+        { "key": "flight", "type": "string", "title": "Flight Number", "required": true,
+          "description": "e.g. DL843 or B6325. A flight flown by a regional partner needs the partner's callsign, not the airline's flight number." },
+        { "key": "date", "type": "string", "title": "Date", "choices": "plugin",
+          "description": "The date the flight departs" },
+        { "key": "name", "type": "string", "title": "Name (optional)", "description": "Shown on screen with the flight" }
+      ]
     },
     {
       "key": "showWeather",
@@ -212,7 +202,7 @@
       "type": "boolean",
       "default": false,
       "group": "Weather",
-      "description": "Show the current weather under the clock, from the Home Assistant weather entity chosen below. Beta (native) screensaver only."
+      "description": "Show the current weather under the clock, from the Home Assistant weather entity chosen below."
     },
     {
       "key": "weatherEntity",
@@ -272,6 +262,44 @@
         "equals": true
       },
       "description": "Add the wind to the weather line, in the unit of the weather entity. It is the first thing dropped when the line is too long."
+    },
+    {
+      "key": "featureHoldSec",
+      "title": "Featured aircraft hold (s)",
+      "type": "number",
+      "min": 10,
+      "max": 300,
+      "step": 5,
+      "default": 90,
+      "group": "Advanced",
+      "description": "Longest the top band keeps one aircraft while others are in range. A clearly closer aircraft can still take it sooner."
+    },
+    {
+      "key": "refreshSec",
+      "title": "Refresh (s)",
+      "type": "number",
+      "min": 5,
+      "max": 60,
+      "step": 5,
+      "default": 10,
+      "group": "Advanced",
+      "description": "Seconds between position updates."
+    },
+    {
+      "key": "demoQuiet",
+      "title": "Demo: quiet sky",
+      "type": "boolean",
+      "default": false,
+      "group": "Advanced",
+      "description": "Always show the empty-sky screen, to preview it. Turn off for normal use."
     }
+  ],
+  "groups": [
+    { "title": "Location" },
+    { "title": "Sources" },
+    { "title": "Display" },
+    { "title": "Followed flights" },
+    { "title": "Weather" },
+    { "title": "Advanced" }
   ]
 }

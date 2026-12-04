@@ -4,10 +4,13 @@ package me.jxl.kiosk.plugins.flights;
 import java.util.ArrayList;
 import java.util.List;
 import me.jxl.kiosk.plugins.flights.enrich.Enricher;
+import me.jxl.kiosk.plugins.flights.enrich.Info;
 import me.jxl.kiosk.plugins.flights.source.Aircraft;
 import me.jxl.kiosk.plugins.flights.source.FetchResult;
 import me.jxl.kiosk.plugins.flights.source.SourceAdapter;
 import me.jxl.kiosk.plugins.flights.source.SourceException;
+import me.jxl.kiosk.plugins.flights.track.TrackedFlights;
+import me.jxl.kiosk.plugins.flights.track.Tracker;
 import me.jxl.kiosk.plugins.flights.weather.Weather;
 
 /**
@@ -34,6 +37,7 @@ public final class Engine {
   private final Selector selector = new Selector();
   private final PublishGate gate = new PublishGate();
   private volatile Weather weather; // null: none to show
+  private volatile Tracker tracker; // null: no tracked flights
   private final Featuring featuring;
 
   /** Per shown aircraft: {first shown ms, route-known ms or -1, callsign-known 0/1}. */
@@ -63,8 +67,12 @@ public final class Engine {
 
   private final Airports airports = Airports.shared();
 
-  /** What the last publish showed, so the next one can say what moved (the page keeps no state). */
-  private Transition.Snapshot previous;
+  /**
+   * The single leg each followed flight was flying while it was heard. A lost or landed flight has
+   * no course to pick a leg of a multi-stop route with, so it would show the whole rotation ("ATL →
+   * IAD → ATL") or the next leg; it keeps the leg it flew instead.
+   */
+  private final java.util.Map<String, Info> flownLeg = new java.util.HashMap<>();
 
   public Engine(
       Config config,
@@ -100,6 +108,11 @@ public final class Engine {
     weather = w;
   }
 
+  /** The flights the person follows (null: none); they show from the next refresh. */
+  public void setTracker(Tracker t) {
+    tracker = t;
+  }
+
   /** The screen was replaced behind the gate's back (the idle screen), so publish next tick. */
   public void forcePublish() {
     gate.reset();
@@ -110,7 +123,9 @@ public final class Engine {
     if (failures >= STALE_AFTER_FAILURES) return "Stale: " + lastError;
     String base =
         (onFallback ? "Fallback source" : "Primary source") + ", " + rows.size() + " aircraft";
-    return enricher == null ? base : base + " | " + enricher.stats().brief();
+    String out = enricher == null ? base : base + " | " + enricher.stats().brief();
+    Tracker t = tracker;
+    return t == null ? out : out + " | " + t.status();
   }
 
   public boolean isStale() {
@@ -153,6 +168,8 @@ public final class Engine {
       lastOkMs = nowMs;
       observedAtMs = got.observedAtMs;
       sourceId = used.id();
+      Tracker tk = tracker;
+      if (tk != null) tk.observeFeed(got.aircraft, nowMs); // in range: no request needed
       got = widen(got, used);
       // Enrichment first: the featuring rule prefers an aircraft whose data is complete.
       Featuring.Result f =
@@ -338,6 +355,36 @@ public final class Engine {
     return !Enricher.routeExpected(cs) || t.info.origin != null;
   }
 
+  /** The two flights to show: state, the route we know and whether they are on the scope. */
+  private List<TrackedView> trackedViews(List<Tracked> inRange, long nowMs) {
+    Tracker t = tracker;
+    if (t == null) return null;
+    List<TrackedView> out = new ArrayList<>();
+    for (TrackedFlights.Flight f : t.shown(nowMs, 2)) {
+      Info info = Info.EMPTY;
+      if (enricher != null && f.last != null) {
+        String key = f.entry.callsign + "|" + f.hex;
+        Info cached = flownLeg.get(key);
+        Info fresh = enricher.infoFor(f.last, nowMs, 0); // route by callsign
+        boolean airborne = f.state == TrackedFlights.State.AIRBORNE;
+        boolean routed = fresh.origin != null || fresh.destination != null;
+        boolean oneLeg = fresh.stops == null || fresh.stops.length <= 2;
+        // The leg flown while heard is kept: a lost or landed flight has no course to choose a leg
+        // with, and a lookup that has expired or does not fit the position for a moment must not
+        // take a known route off the screen.
+        if (airborne && f.hex != null && routed && oneLeg) flownLeg.put(key, fresh);
+        info = cached != null && (!airborne || !routed) ? cached : fresh;
+        if (!Double.isNaN(info.destLat)) t.setDestination(f, info.destLat, info.destLon);
+      }
+      boolean here = false;
+      if (f.hex != null && f.state == TrackedFlights.State.AIRBORNE) {
+        for (Tracked r : inRange) here |= f.hex.equalsIgnoreCase(r.aircraft.hex);
+      }
+      out.add(new TrackedView(f, info, here));
+    }
+    return out;
+  }
+
   private void publishIfNeeded(long nowMs) {
     applyEnrichment(nowMs);
     observe(nowMs);
@@ -346,7 +393,13 @@ public final class Engine {
     List<Tracked> shown = config.demoQuiet ? new ArrayList<Tracked>() : rows;
     String shownFeatured = config.demoQuiet ? null : featuredId;
     Weather wx = weather;
-    if (!gate.changed(shown, shownFeatured, effective, stale, sourceId, nowMs, wx)) return;
+    List<TrackedView> tracked = config.demoQuiet ? null : trackedViews(shown, nowMs);
+    // The main tracked flight takes the featured slot when it is in range, so the scope's ring
+    // marks it. Out of range it has no blip and the renderer shows it from `tf`.
+    if (tracked != null && !tracked.isEmpty() && tracked.get(0).inRange) {
+      shownFeatured = tracked.get(0).flight.hex;
+    }
+    if (!gate.changed(shown, shownFeatured, effective, stale, sourceId, nowMs, wx, tracked)) return;
     double fetchAgeS = lastOkMs < 0 ? Double.NaN : (nowMs - lastOkMs) / 1000.0;
     String json =
         PayloadEncoder.encode(
@@ -357,9 +410,8 @@ public final class Engine {
             observedAtMs,
             shownFeatured,
             airports.within(effective.homeLat, effective.homeLon, effective.radiusM),
-            Transition.between(previous, shown, nowMs, observedAtMs),
-            wx);
+            wx,
+            tracked);
     publisher.publish(json, nowMs);
-    previous = new Transition.Snapshot(shown, shownFeatured, observedAtMs);
   }
 }

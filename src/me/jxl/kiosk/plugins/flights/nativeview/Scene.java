@@ -164,6 +164,25 @@ final class Scene {
     return (float) ((tickMs % SWEEP_MS) / (double) SWEEP_MS * 360.0) - 90f;
   }
 
+  private static final int LIST_ROWS = 4;
+
+  /**
+   * The aircraft that takes the band and the scope ring. While a followed flight owns the band and
+   * is not itself in range, nothing else is featured: the nearest aircraft stays an ordinary list
+   * row (a ring on the scope with no band or row behind it would be a puzzle).
+   */
+  static String featuredFor(Model m) {
+    String f = m.featuredId();
+    Model.Tracked main = null;
+    for (Model.Tracked t : m.tf)
+      if (t.state != 'w') {
+        main = t;
+        break;
+      }
+    if (main != null && (main.id == null || !main.id.equalsIgnoreCase(f))) return null;
+    return f;
+  }
+
   /** The aircraft the band features now, or null. */
   Craft featured() {
     Craft c = featId == null ? null : crafts.get(featId);
@@ -179,7 +198,7 @@ final class Scene {
       double[] p = c.src.position(c.ac, wall);
       drawn.put(c.id, new double[] {p[0] + c.ex.x, p[1] + c.ey.x});
     }
-    featId = m.featuredId();
+    featId = featuredFor(m);
     Set<String> inNew = new HashSet<>();
     for (Model.Ac a : m.ac) {
       inNew.add(a.id);
@@ -209,7 +228,11 @@ final class Scene {
 
     // The list: payload order, with departing rows keeping their place until they have faded.
     List<Craft> next = new ArrayList<>();
-    for (Model.Ac a : m.ac) if (!a.id.equals(featId)) next.add(crafts.get(a.id));
+    for (Model.Ac a : m.ac) {
+      if (a.id.equals(featId)) continue;
+      // The aircraft freed from the band joins the list, which still holds only four rows.
+      if (next.size() < LIST_ROWS) next.add(crafts.get(a.id));
+    }
     // A newcomer takes the place of a row that is leaving at the same time, so the list does not
     // grow for a moment and shove the rows above it up and back. The leaving row holds its slot.
     Set<Craft> arrivals = new HashSet<>(next);
